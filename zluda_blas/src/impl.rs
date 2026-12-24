@@ -213,6 +213,13 @@ pub(crate) fn destroy_v2(handle: cublasHandle_t) -> cublasStatus_t {
     zluda_common::drop_checked::<Handle>(handle)
 }
 
+pub(crate) unsafe fn get_pointer_mode_v2(
+    handle: &Handle,
+    mode: &mut rocblas_pointer_mode,
+) -> rocblas_status {
+    rocblas()?.rocblas_get_pointer_mode(handle.rocm_handle, mode)
+}
+
 pub(crate) unsafe fn set_pointer_mode_v2(
     handle: &Handle,
     mode: rocblas_pointer_mode,
