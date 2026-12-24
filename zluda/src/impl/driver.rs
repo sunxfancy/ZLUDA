@@ -897,3 +897,24 @@ mod tests {
         assert_eq!(active, 0);
     }
 }
+
+pub(crate) unsafe fn mipmapped_array_create(
+    result: *mut hipMipmappedArray_t,
+    desc: *const HIP_ARRAY3D_DESCRIPTOR,
+    levels: u32,
+) -> hipError_t {
+    let mut desc = *desc.as_ref().ok_or(hipErrorCode_t::InvalidValue)?;
+    hipMipmappedArrayCreate(result, &mut desc, levels)
+}
+
+pub(crate) unsafe fn mipmapped_array_get_level(
+    array: *mut hipArray_t,
+    mipmap: hipMipmappedArray_t,
+    level: u32,
+) -> hipError_t {
+    hipMipmappedArrayGetLevel(array, mipmap, level)
+}
+
+pub(crate) unsafe fn mipmapped_array_destroy(mipmap: hipMipmappedArray_t) -> hipError_t {
+    hipMipmappedArrayDestroy(mipmap)
+}

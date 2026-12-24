@@ -4548,40 +4548,48 @@ derive_parser!(
     }
 
     // https://docs.nvidia.com/cuda/parallel-thread-execution/#texture-instructions-tex
-    tex.1d.v4.dtype.ctype  d, [a, c] => {
-        Instruction::Tex {
-            data: TexData {
-                dtype,
-                ctype,
-                dims: TexDimensions::D1,
-                type_: TexType::Ref
+    tex{.level}.1d.v4.dtype.ctype d, [a, c]{, lod} => {
+        let data = TexData { dtype, ctype, dims: TexDimensions::D1, type_: TexType::Ref };
+        if level != lod.is_some() {
+            state.errors.push(PtxError::SyntaxError("tex.level requires an explicit LOD".into()));
+        }
+        match lod {
+            Some(src_lod) => Instruction::TexLevel {
+                data, arguments: TexLevelArgs { dst: d, src_ptr: a, src_coord: c, src_lod }
             },
-            arguments: TexArgs { dst: d, src_ptr: a, src_coord: c }
+            None => Instruction::Tex {
+                data, arguments: TexArgs { dst: d, src_ptr: a, src_coord: c }
+            },
         }
     }
-    tex.2d.v4.dtype.ctype  d, [a, c] => {
-        Instruction::Tex {
-            data: TexData {
-                dtype,
-                ctype,
-                dims: TexDimensions::D2,
-                type_: TexType::Ref
+    tex{.level}.2d.v4.dtype.ctype d, [a, c]{, lod} => {
+        let data = TexData { dtype, ctype, dims: TexDimensions::D2, type_: TexType::Ref };
+        if level != lod.is_some() {
+            state.errors.push(PtxError::SyntaxError("tex.level requires an explicit LOD".into()));
+        }
+        match lod {
+            Some(src_lod) => Instruction::TexLevel {
+                data, arguments: TexLevelArgs { dst: d, src_ptr: a, src_coord: c, src_lod }
             },
-            arguments: TexArgs { dst: d, src_ptr: a, src_coord: c }
+            None => Instruction::Tex {
+                data, arguments: TexArgs { dst: d, src_ptr: a, src_coord: c }
+            },
         }
     }
-    tex.3d.v4.dtype.ctype  d, [a, c] => {
-        Instruction::Tex {
-            data: TexData {
-                dtype,
-                ctype,
-                dims: TexDimensions::D3,
-                type_: TexType::Ref
+    tex{.level}.3d.v4.dtype.ctype d, [a, c]{, lod} => {
+        let data = TexData { dtype, ctype, dims: TexDimensions::D3, type_: TexType::Ref };
+        if level != lod.is_some() {
+            state.errors.push(PtxError::SyntaxError("tex.level requires an explicit LOD".into()));
+        }
+        match lod {
+            Some(src_lod) => Instruction::TexLevel {
+                data, arguments: TexLevelArgs { dst: d, src_ptr: a, src_coord: c, src_lod }
             },
-            arguments: TexArgs { dst: d, src_ptr: a, src_coord: c }
+            None => Instruction::Tex {
+                data, arguments: TexArgs { dst: d, src_ptr: a, src_coord: c }
+            },
         }
     }
-
     .dtype: ScalarType = { .u32, .s32, .f32 };
     .ctype: ScalarType = { .s32, .f32 };
 

@@ -318,6 +318,7 @@ from_cuda_transmute!(
     CUDA_TEXTURE_DESC => HIP_TEXTURE_DESC,
     CUDA_RESOURCE_VIEW_DESC => HIP_RESOURCE_VIEW_DESC,
     CUarray => hipArray_t,
+    CUmipmappedArray => hipMipmappedArray_t,
     CUDA_ARRAY_DESCRIPTOR => HIP_ARRAY_DESCRIPTOR,
     CUDA_ARRAY3D_DESCRIPTOR => HIP_ARRAY3D_DESCRIPTOR,
     CUtexref => *mut textureReference,

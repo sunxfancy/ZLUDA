@@ -69,6 +69,10 @@ fn insert_implicit_conversions_impl<'input>(
             data: ast::TexData { ref mut type_, .. },
             arguments: ast::TexArgs { src_ptr, .. },
         }
+        | ast::Instruction::TexLevel {
+            data: ast::TexData { ref mut type_, .. },
+            arguments: ast::TexLevelArgs { src_ptr, .. },
+        }
         | ast::Instruction::Suld {
             data: ast::SuldData { ref mut type_, .. },
             arguments: ast::SuldArgs { src_ptr, .. },

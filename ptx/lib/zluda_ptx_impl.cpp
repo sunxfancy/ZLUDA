@@ -1195,6 +1195,63 @@ extern "C"
         return {image, sampler};
     }
 
+    static v4f32 sample_level_1d(GLOBAL_SPACE void *image, GLOBAL_SPACE void *sampler,
+                                  v1f32 coord, float lod) __device__
+    {
+        __device__ v4f32 image_sample_level_1d(uint32_t, float, float, v8s32, v4s32, bool, int, int)
+            __asm("llvm.amdgcn.image.sample.l.1d.v4f32.f32");
+        return image_sample_level_1d(0xf, coord.x, lod, *(GLOBAL_SPACE v8s32 *)image,
+                                     *(GLOBAL_SPACE v4s32 *)sampler, false, 0, 0);
+    }
+
+    static v4f32 sample_level_2d(GLOBAL_SPACE void *image, GLOBAL_SPACE void *sampler,
+                                  v2f32 coord, float lod) __device__
+    {
+        __device__ v4f32 image_sample_level_2d(uint32_t, float, float, float, v8s32, v4s32, bool, int, int)
+            __asm("llvm.amdgcn.image.sample.l.2d.v4f32.f32");
+        return image_sample_level_2d(0xf, coord.x, coord.y, lod, *(GLOBAL_SPACE v8s32 *)image,
+                                     *(GLOBAL_SPACE v4s32 *)sampler, false, 0, 0);
+    }
+
+    static v4f32 sample_level_3d(GLOBAL_SPACE void *image, GLOBAL_SPACE void *sampler,
+                                  v4f32 coord, float lod) __device__
+    {
+        __device__ v4f32 image_sample_level_3d(uint32_t, float, float, float, float, v8s32, v4s32, bool, int, int)
+            __asm("llvm.amdgcn.image.sample.l.3d.v4f32.f32");
+        return image_sample_level_3d(0xf, coord.x, coord.y, coord.z, lod, *(GLOBAL_SPACE v8s32 *)image,
+                                     *(GLOBAL_SPACE v4s32 *)sampler, false, 0, 0);
+    }
+
+
+#define TEX_LEVEL(DIM, WIDTH, RESULT, COORD)                                                    \
+    v4##RESULT FUNC(texobj_level_##DIM##d_v4_##RESULT##_##COORD)(                               \
+        uint64_t obj, float lod, v##WIDTH##COORD coord)                                         \
+    {                                                                                           \
+        auto [image, sampler] = get_image_and_sampler(obj);                                     \
+        auto xyzw = __builtin_convertvector(coord, v##WIDTH##f32);                              \
+        return std::bit_cast<v4##RESULT>(sample_level_##DIM##d(image, sampler, xyzw, lod));      \
+    }                                                                                           \
+    v4##RESULT FUNC(texref_level_##DIM##d_v4_##RESULT##_##COORD)(                               \
+        struct textureReference GLOBAL_SPACE *ref, float lod, v##WIDTH##COORD coord)             \
+    {                                                                                           \
+        return FUNC_CALL(texobj_level_##DIM##d_v4_##RESULT##_##COORD)(                           \
+            uint64_t(ref->textureObject), lod, coord);                                          \
+    }
+
+    TEX_LEVEL(1, 1, f32, f32)
+    TEX_LEVEL(1, 1, f32, s32)
+    TEX_LEVEL(1, 1, s32, f32)
+    TEX_LEVEL(1, 1, s32, s32)
+    TEX_LEVEL(2, 2, f32, f32)
+    TEX_LEVEL(2, 2, f32, s32)
+    TEX_LEVEL(2, 2, s32, f32)
+    TEX_LEVEL(2, 2, s32, s32)
+    TEX_LEVEL(3, 4, f32, f32)
+    TEX_LEVEL(3, 4, f32, s32)
+    TEX_LEVEL(3, 4, s32, f32)
+    TEX_LEVEL(3, 4, s32, s32)
+#undef TEX_LEVEL
+
     static v4f32 sample_1D(GLOBAL_SPACE void *image, GLOBAL_SPACE void *sampler, float coord) __device__
     {
         __device__ v4f32 __llvm_amdgcn_image_sample_lz_1d_v4f32_f32(uint32_t, float, v8s32, v4s32, bool, int, int) __asm("llvm.amdgcn.image.sample.lz.1d.v4f32.f32");

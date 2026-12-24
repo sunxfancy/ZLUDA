@@ -956,6 +956,41 @@ ptx_parser_macros::generate_instruction_type!(
                 },
             }
         },
+        TexLevel {
+            type: !,
+            data: TexData,
+            arguments<T>: {
+                dst: {
+                    repr: T,
+                    type: { Type::Vector(4, data.dtype) },
+
+                },
+                src_ptr:  {
+                    repr: T,
+                    type: {
+                        if data.type_ == TexType::Ref {
+                            Type::Texref
+                        } else {
+                            Type::Scalar(ScalarType::U64)
+                        }
+                    },
+                    space: {
+                        if data.type_ == TexType::Ref {
+                            StateSpace::Global
+                        } else {
+                            StateSpace::Reg
+                        }
+                    },
+
+                },
+                src_lod: { repr: T, type: { Type::Scalar(ScalarType::F32) } },
+                src_coord:  {
+                    repr: T,
+                    type: { data.coord_type() },
+
+                },
+            }
+        },
         Suld {
             type: !,
             data: SuldData,

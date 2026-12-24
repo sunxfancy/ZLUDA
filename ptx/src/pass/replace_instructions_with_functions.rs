@@ -371,6 +371,16 @@ fn run_instruction<'input>(
                     dims,
                 },
             ..
+        }
+        | i @ ptx_parser::Instruction::TexLevel {
+            data:
+                ast::TexData {
+                    dtype,
+                    type_,
+                    ctype,
+                    dims,
+                },
+            ..
         } => {
             let dtype = match dtype {
                 // For 32 bit
@@ -381,8 +391,13 @@ fn run_instruction<'input>(
                 ast::TexType::Ref => "texref",
                 ast::TexType::Obj => "texobj",
             };
+            let lod = if matches!(i, ptx_parser::Instruction::TexLevel { .. }) {
+                "_level"
+            } else {
+                ""
+            };
             let name = format!(
-                "{prefix}_{dims}_v4_{dtype}_{coord}",
+                "{prefix}{lod}_{dims}_v4_{dtype}_{coord}",
                 dtype = scalar_to_ptx_name(dtype),
                 dims = match dims {
                     ast::TexDimensions::D1 => "1d",

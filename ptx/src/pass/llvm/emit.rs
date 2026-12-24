@@ -738,6 +738,7 @@ impl<'a> MethodEmitContext<'a> {
             | ast::Instruction::Mma { .. }
             | ast::Instruction::Dp2a { .. }
             | ast::Instruction::Tanh { .. }
+            | ast::Instruction::TexLevel { .. }
             | ast::Instruction::Tex { .. }
             | ast::Instruction::Suld { .. }
             | ast::Instruction::Sust { .. } => return Err(error_unreachable()),

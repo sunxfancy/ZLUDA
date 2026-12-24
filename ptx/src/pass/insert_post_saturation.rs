@@ -212,6 +212,7 @@ fn run_instruction<'input>(
         | ast::Instruction::Prefetch { .. }
         | ast::Instruction::Sad { .. }
         | ast::Instruction::Dp2a { .. }
+        | ast::Instruction::TexLevel { .. }
         | ast::Instruction::Tex { .. }
         | ast::Instruction::Suld { .. }
         | ast::Instruction::Sust { .. }
