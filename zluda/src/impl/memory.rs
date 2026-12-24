@@ -322,14 +322,51 @@ pub(crate) unsafe fn copy_2d_unaligned_v2(memcpy: hip_Memcpy2D) -> CUresult {
     Ok(())
 }
 
+fn fill_d32_rows(
+    dst: hipDeviceptr_t,
+    pitch: usize,
+    width: usize,
+    height: usize,
+    mut fill: impl FnMut(hipDeviceptr_t, usize) -> hipError_t,
+) -> CUresult {
+    if width == 0 || height == 0 {
+        return Ok(());
+    }
+    let row_bytes = width.checked_mul(4).ok_or(CUerror::INVALID_VALUE)?;
+    if pitch < row_bytes || pitch % 4 != 0 || dst.0.addr() % 4 != 0 {
+        return Err(CUerror::INVALID_VALUE);
+    }
+    let last_offset = (height - 1)
+        .checked_mul(pitch)
+        .ok_or(CUerror::INVALID_VALUE)?;
+    dst.0
+        .addr()
+        .checked_add(last_offset)
+        .and_then(|p| p.checked_add(row_bytes - 1))
+        .ok_or(CUerror::INVALID_VALUE)?;
+    if pitch == row_bytes {
+        fill(
+            dst,
+            width.checked_mul(height).ok_or(CUerror::INVALID_VALUE)?,
+        )?;
+    } else {
+        for row in 0..height {
+            fill(hipDeviceptr_t(dst.0.wrapping_byte_add(row * pitch)), width)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) unsafe fn set_d2d32_v2(
     dst_device: hipDeviceptr_t,
     dst_pitch: usize,
     value: ::core::ffi::c_uint,
     width: usize,
     height: usize,
-) -> hipError_t {
-    hipMemset2D(dst_device.0, dst_pitch, value as _, width, height)
+) -> CUresult {
+    fill_d32_rows(dst_device, dst_pitch, width, height, |dst, count| {
+        set_d32_v2(dst, value, count)
+    })
 }
 
 pub(crate) unsafe fn set_d2d32_async(
@@ -339,8 +376,10 @@ pub(crate) unsafe fn set_d2d32_async(
     width: usize,
     height: usize,
     stream: hipStream_t,
-) -> hipError_t {
-    hipMemset2DAsync(dst_device.0, dst_pitch, value as _, width, height, stream)
+) -> CUresult {
+    fill_d32_rows(dst_device, dst_pitch, width, height, |dst, count| {
+        set_d32_async(dst, value, count, stream)
+    })
 }
 
 pub(crate) unsafe fn copy_hto_a_v2(
