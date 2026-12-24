@@ -528,7 +528,7 @@ fn module<'a, 'input>(stream: &mut PtxParser<'a, 'input>) -> PResult<ast::Module
                     ast::Module {
                         ptx_version: version,
                         sm_version: target,
-                        address_size: address_size.unwrap_or(32),
+                        address_size: address_size.unwrap_or(usize::BITS as u8),
                         directives: directives.into_iter().flatten().collect(),
                         invalid_directives,
                     }
@@ -714,7 +714,17 @@ fn function<'a, 'input>(
             linking_directives,
             method_declaration,
             repeat(0.., tuning_directive),
-            function_body,
+            alt((
+                function_body,
+                // Legacy nvopencc emits function prototypes without a trailing semicolon.
+                peek(alt((
+                    Token::DotVisible,
+                    Token::DotFunc,
+                    Token::DotFile,
+                    Token::DotEntry,
+                )))
+                .map(|_| None),
+            )),
         )
             .map(|(linking, func_directive, tuning, body)| {
                 (
@@ -2222,6 +2232,21 @@ derive_parser!(
     StateSpace =                { .global };
 
     // https://docs.nvidia.com/cuda/parallel-thread-execution/#data-movement-and-conversion-instructions-ld
+    ldu.global{.vec}.type d, [a] => {
+        Instruction::Ld {
+            data: LdDetails {
+                qualifier: ast::LdStQualifier::Weak,
+                state_space: StateSpace::Global,
+                caching: ast::LdCacheOperator::Cached,
+                typ: ast::Type::maybe_vector(vec, type_),
+                non_coherent: false,
+            },
+            arguments: LdArgs { dst: d, src: a }
+        }
+    }
+    .vec: VectorPrefix = { .v2, .v4 };
+    .type: ScalarType = { .b8, .b16, .b32, .b64, .u8, .u16, .u32, .u64, .s8, .s16, .s32, .s64, .f32, .f64 };
+    StateSpace = { .global };
     ld{.weak}{.ss}{.cop}{.level::eviction_priority}{.level::cache_hint}{.level::prefetch_size}{.vec}.type   d, [a]{.unified}{, cache_policy} => {
         let (a, unified) = a;
         if level_eviction_priority.is_some() || level_cache_hint || level_prefetch_size.is_some() || unified || cache_policy.is_some() {
