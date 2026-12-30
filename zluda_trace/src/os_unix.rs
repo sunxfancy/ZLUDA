@@ -1,22 +1,8 @@
 use cuda_types::cuda::CUuuid;
-use std::borrow::Cow;
-use std::ffi::{c_void, CStr};
+use std::ffi::c_void;
 use std::mem;
-use std::ptr::NonNull;
 
 pub(crate) const LIBCUDA_DEFAULT_PATH: &str = "/usr/lib/x86_64-linux-gnu/libcuda.so.1";
-
-pub fn dlopen_local_noredirect<'a>(
-    path: impl Into<Cow<'a, str>>,
-) -> Result<NonNull<c_void>, libloading::Error> {
-    let lib: libloading::os::unix::Library =
-        zluda_trace_common::dlopen_local_noredirect(path)?.into();
-    NonNull::new(lib.into_raw()).ok_or(libloading::Error::DlOpenUnknown)
-}
-
-pub unsafe fn get_proc_address(handle: *mut c_void, func: &CStr) -> *mut c_void {
-    libc::dlsym(handle, func.as_ptr() as *const _)
-}
 
 #[macro_export]
 macro_rules! os_log {
