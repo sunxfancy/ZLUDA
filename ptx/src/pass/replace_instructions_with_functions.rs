@@ -538,19 +538,21 @@ fn run_instruction<'input>(
                     alayout,
                     blayout,
                     cd_type_scalar,
-                    ab_type_scalar,
+                    a_input,
+                    b_input,
                 },
             ..
         } => {
             let cd_type_name = scalar_to_ptx_name(cd_type_scalar);
-            let ab_type_name = scalar_to_ptx_name(ab_type_scalar);
-            let dimensions = if cd_type_scalar.kind() == ast::ScalarKind::Float {
+            let a_name = a_input.name();
+            let b_name = b_input.name();
+            let dimensions = if matches!(a_input, ast::MmaInput::F16 | ast::MmaInput::BF16) {
                 "m16n8k16"
             } else {
                 "m16n8k32"
             };
             let name = format!(
-                "mma_sync_aligned_{dimensions}_{}_{}_{cd_type_name}_{ab_type_name}_{ab_type_name}_{cd_type_name}",
+                "mma_sync_aligned_{dimensions}_{}_{}_{cd_type_name}_{a_name}_{b_name}_{cd_type_name}",
                 match alayout {
                     ast::MatrixLayout::Row => "row",
                     ast::MatrixLayout::Col => "col",

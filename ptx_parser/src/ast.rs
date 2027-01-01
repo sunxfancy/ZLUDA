@@ -1667,7 +1667,7 @@ pub struct ShfDetails {
     pub direction: ShiftDirection,
     pub mode: FunnelShiftMode,
 }
-#[cfg_attr(debug_assertions, derive(PartialEq))]
+#[cfg_attr(any(test, debug_assertions), derive(PartialEq))]
 #[derive(Clone, Copy, Display, Debug)]
 pub enum RegOrImmediate<Ident> {
     Reg(Ident),
@@ -1744,7 +1744,7 @@ pub trait Operand: Sized {
     fn from_ident(ident: Self::Ident) -> Self;
 }
 
-#[cfg_attr(debug_assertions, derive(PartialEq))]
+#[cfg_attr(any(test, debug_assertions), derive(PartialEq))]
 #[derive(Copy, Clone, Debug)]
 pub enum ImmediateValue {
     U64(u64),
@@ -2941,11 +2941,32 @@ pub struct ReduxSyncData {
     pub reduction: Reduction,
 }
 
+#[derive(Clone, Copy)]
+pub enum MmaInput {
+    F16,
+    BF16,
+    S8,
+    Fp8(super::MmaFp8),
+}
+
+impl MmaInput {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::F16 => "f16",
+            Self::BF16 => "bf16",
+            Self::S8 => "s8",
+            Self::Fp8(super::MmaFp8::E4m3) => "e4m3",
+            Self::Fp8(super::MmaFp8::E5m2) => "e5m2",
+        }
+    }
+}
+
 pub struct MmaDetails {
     pub alayout: MatrixLayout,
     pub blayout: MatrixLayout,
     pub cd_type_scalar: ScalarType,
-    pub ab_type_scalar: ScalarType,
+    pub a_input: MmaInput,
+    pub b_input: MmaInput,
 }
 
 impl MmaDetails {

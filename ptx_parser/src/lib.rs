@@ -2127,6 +2127,9 @@ derive_parser!(
     pub enum MatrixLayout { }
 
     #[derive(Copy, Clone, Display, PartialEq, Eq, Hash)]
+    pub enum MmaFp8 { }
+
+    #[derive(Copy, Clone, Display, PartialEq, Eq, Hash)]
     pub enum CacheLevel { }
 
     #[derive(Copy, Clone, Display, PartialEq, Eq, Hash)]
@@ -4342,7 +4345,21 @@ derive_parser!(
                 alayout,
                 blayout,
                 cd_type_scalar: ScalarType::F32,
-                ab_type_scalar: ScalarType::BF16,
+                a_input: MmaInput::BF16,
+                b_input: MmaInput::BF16,
+            },
+            arguments: MmaArgs { dst: d, src1: a, src2: b, src3: c }
+        }
+    }
+
+    mma.sync.aligned.m16n8k32.alayout.blayout.f32.fp8a.fp8b.f32 d, a, b, c => {
+        Instruction::Mma {
+            data: MmaDetails {
+                alayout,
+                blayout,
+                cd_type_scalar: ScalarType::F32,
+                a_input: MmaInput::Fp8(fp8a),
+                b_input: MmaInput::Fp8(fp8b),
             },
             arguments: MmaArgs { dst: d, src1: a, src2: b, src3: c }
         }
@@ -4354,7 +4371,8 @@ derive_parser!(
                 alayout,
                 blayout,
                 cd_type_scalar: ScalarType::F32,
-                ab_type_scalar: ScalarType::F16,
+                a_input: MmaInput::F16,
+                b_input: MmaInput::F16,
             },
             arguments: MmaArgs { dst: d, src1: a, src2: b, src3: c }
         }
@@ -4366,11 +4384,15 @@ derive_parser!(
                 alayout,
                 blayout,
                 cd_type_scalar: ScalarType::S32,
-                ab_type_scalar: ScalarType::S8,
+                a_input: MmaInput::S8,
+                b_input: MmaInput::S8,
             },
             arguments: MmaArgs { dst: d, src1: a, src2: b, src3: c }
         }
     }
+
+    .fp8a: MmaFp8 = {.e4m3, .e5m2};
+    .fp8b: MmaFp8 = {.e4m3, .e5m2};
 
     .alayout: MatrixLayout = {.row};
     .blayout: MatrixLayout = {.col};

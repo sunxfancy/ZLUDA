@@ -39,4 +39,18 @@ with concurrent.futures.ThreadPoolExecutor(4) as pool:
                         "func_ptr.ptx": "TranslateError::Todo"}
             if case not in expected or expected[case] not in diagnostic:
                 failed = True
+if "--mfma" in sys.argv:
+    from mma_cases import FORMATS, kernel
+    with tempfile.TemporaryDirectory() as tmp:
+        for arch in ("gfx942", "gfx950"):
+            for (x, y), opcode in FORMATS.items():
+                path = pathlib.Path(tmp) / f"{arch}_{x}_{y}.ptx"
+                path.write_bytes(kernel(x, y))
+                p = subprocess.run([zoc, "--arch", arch, "--output-dir", tmp, path],
+                                   capture_output=True, timeout=60, check=True)
+                asm = path.with_suffix(".asm").read_text()
+                if (asm.count("v_mfma_" + opcode + " ") != 2 or b"error:" in p.stderr
+                        or not path.with_suffix(".elf").read_bytes().startswith(b"\x7fELF")):
+                    raise AssertionError((arch, x, y, p.stderr))
+                print("PASS", arch, opcode)
 sys.exit(failed)

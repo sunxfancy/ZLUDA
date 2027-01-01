@@ -24,9 +24,19 @@ LD_LIBRARY_PATH="$lib:${LD_LIBRARY_PATH:-}" python3 tests/cdna/smoke.py
 
 真机测试分别检查两个半区的线程编号、投票、数据交换和求和。硬件计算正确性、分支发散后的同步和稀疏掩码仍需验证。
 
-## 可选的原生 FP16 MMA
+## 可选的原生 MFMA
 
-以下构建为完整 Wave64 上的 PTX m16n8k16 row.col 启用两条 16x16x16 MFMA 指令，使用 FP32 累加。未满的波前沿用原有实现。该路径会计算额外的交叉乘积并交换寄存器，实际性能需要实测。CPU 模型用独立点积核对全部 256 个输出。按上文重新运行 smoke.py 可在真机检查 32 和 64 线程两种情况。
+完整 Wave64 使用两条 MFMA 指令处理两个 CUDA Warp。该路径会计算额外的交叉乘积并交换寄存器，实际性能需要实测。支持以下 mma.sync.aligned.row.col 组合。
+
+| PTX 形状 | A 和 B | 累加 |
+| --- | --- | --- |
+| m16n8k16 | FP16 或 BF16，两者相同 | FP32 |
+| m16n8k32 | 有符号 INT8 | INT32 |
+| m16n8k32 | E4M3、E5M2 的四种组合 | FP32 |
+
+gfx950 直接使用 PTX FP8 编码。gfx942 仅在整个波前的输入都能精确转换为 FNUZ 时才使用原生 FP8。负零、特殊值或超出范围的值会触发 FP16 展开和分组点积。未满波前时，FP8 也采用该回退路径，其他类型使用原有实现。浮点加法顺序可能不同，尚未验证逐位一致性。
+
+CPU 测试对七种组合分别核对 256 个输出，同时穷举检查两种 FP8 的 FNUZ 转换。离线测试核对两代目标上的指令名称和数量。真机上请在前述驱动环境中运行 python3 tests/cdna/smoke.py --mfma，验证 32 和 64 个线程以及 E4M3 最大有限值 448。
 
 ```bash
 cargo build --release -p compiler -p zluda --features ptx/cdna-mfma

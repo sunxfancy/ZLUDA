@@ -24,9 +24,19 @@ LD_LIBRARY_PATH="$lib:${LD_LIBRARY_PATH:-}" python3 tests/cdna/smoke.py
 
 The smoke test checks lane IDs, ballots, shuffles and sums across both halves. Hardware correctness, divergent synchronization and sparse masks still require validation.
 
-## Optional native FP16 MMA
+## Optional native MFMA
 
-The following build enables two 16x16x16 MFMA instructions for a full Wave64 executing PTX m16n8k16 row.col with FP32 accumulation. A partial wave uses the original fallback. The adapter computes unused cross-products and exchanges registers, so benchmark before using it for performance. The CPU model checks all 256 outputs against independent dot products. Rerun smoke.py as above to check 32 and 64 threads on hardware.
+A full Wave64 uses two MFMA instructions for two CUDA warps. The adapter computes unused cross-products and exchanges registers, so benchmark before relying on a speedup. Supported row.col forms of mma.sync.aligned follow.
+
+| PTX shape | A and B | Accumulator |
+| --- | --- | --- |
+| m16n8k16 | Matching FP16 or BF16 | FP32 |
+| m16n8k32 | Signed INT8 | INT32 |
+| m16n8k32 | All four E4M3 and E5M2 pairs | FP32 |
+
+gfx950 uses PTX FP8 bytes directly. gfx942 uses native FP8 only when every input in the wave converts exactly to FNUZ. Negative zero, special values and out-of-range inputs select a fallback that widens to FP16 and groups dot products. Partial waves use the same FP8 fallback and existing implementations for other types. Floating-point addition order can differ. Bitwise equivalence is unverified.
+
+The CPU test checks 256 outputs per format pair across seven cases and exhaustively checks both FP8 conversions to FNUZ. The offline tests check opcode names and counts on both targets. With the driver environment above, run python3 tests/cdna/smoke.py --mfma on hardware to exercise 32 and 64 threads and the maximum finite E4M3 value 448.
 
 ```bash
 cargo build --release -p compiler -p zluda --features ptx/cdna-mfma

@@ -1146,6 +1146,69 @@ __device__ HIP_vector_base<Acc, 4>::Native_vec_ fallback_mma_sync_aligned(uint4:
     return {d0, d1, d2, d3};
 }
 
+#ifdef ZLUDA_CDNA_MFMA
+template <bool E5>
+__device__ static inline uint32_t fp8_pair_as_half(uint32_t x)
+{
+    if constexpr (E5)
+        return ((x & 255u) << 8) | (((x >> 8) & 255u) << 24);
+    return uint32_t(e4m3_half_bits(x & 255u)) | (uint32_t(e4m3_half_bits((x >> 8) & 255u)) << 16);
+}
+
+template <bool A5, bool B5>
+__device__ static inline float4::Native_vec_ mma_fp8(
+    uint4::Native_vec_ a, uint2::Native_vec_ b, float4::Native_vec_ c)
+{
+    if (__builtin_amdgcn_read_exec() == ~uint64_t(0)) {
+#if defined(__gfx942__)
+        bool exact = true;
+        uint4::Native_vec_ ax;
+        uint2::Native_vec_ bx;
+        for (int i = 0; i < 4; ++i) ax[i] = to_fnuz<A5>(a[i], exact);
+        for (int i = 0; i < 2; ++i) bx[i] = to_fnuz<B5>(b[i], exact);
+        // All lanes must agree before issuing a wave-wide matrix instruction.
+        if (__builtin_amdgcn_ballot_w64(exact) == ~uint64_t(0))
+            return cdna_mma_fp8<A5, B5>(ax, bx, c);
+#else
+        return cdna_mma_fp8<A5, B5>(a, b, c);
+#endif
+    }
+    // Split the four packed bytes in each PTX word into two K subsets.
+    // Widen exactly before using the warp-local FP16 dot product.
+    for (unsigned shift : {0u, 16u}) {
+        uint4::Native_vec_ ax;
+        uint2::Native_vec_ bx;
+        for (int i = 0; i < 4; ++i) ax[i] = fp8_pair_as_half<A5>(a[i] >> shift);
+        for (int i = 0; i < 2; ++i) bx[i] = fp8_pair_as_half<B5>(b[i] >> shift);
+        c = fallback_mma_sync_aligned<float, f16x2>(ax, bx, HIP_vector_base<float, 4>(c.x, c.y, c.z, c.w));
+    }
+    return c;
+}
+
+extern "C" {
+    float4::Native_vec_ FUNC(mma_sync_aligned_m16n8k32_row_col_f32_e4m3_e4m3_f32)(
+        uint4::Native_vec_ a, uint2::Native_vec_ b, float4::Native_vec_ c)
+    {
+        return mma_fp8<false, false>(a, b, c);
+    }
+    float4::Native_vec_ FUNC(mma_sync_aligned_m16n8k32_row_col_f32_e4m3_e5m2_f32)(
+        uint4::Native_vec_ a, uint2::Native_vec_ b, float4::Native_vec_ c)
+    {
+        return mma_fp8<false, true>(a, b, c);
+    }
+    float4::Native_vec_ FUNC(mma_sync_aligned_m16n8k32_row_col_f32_e5m2_e4m3_f32)(
+        uint4::Native_vec_ a, uint2::Native_vec_ b, float4::Native_vec_ c)
+    {
+        return mma_fp8<true, false>(a, b, c);
+    }
+    float4::Native_vec_ FUNC(mma_sync_aligned_m16n8k32_row_col_f32_e5m2_e5m2_f32)(
+        uint4::Native_vec_ a, uint2::Native_vec_ b, float4::Native_vec_ c)
+    {
+        return mma_fp8<true, true>(a, b, c);
+    }
+}
+#endif
+
 extern "C"
 {
     float4::Native_vec_ FUNC(mma_sync_aligned_m16n8k16_row_col_f32_f16_f16_f32)(uint4::Native_vec_ a_reg, uint2::Native_vec_ b_reg, float4::Native_vec_ c_reg)
@@ -1167,6 +1230,10 @@ extern "C"
 
     float4::Native_vec_ FUNC(mma_sync_aligned_m16n8k16_row_col_f32_bf16_bf16_f32)(uint4::Native_vec_ a_reg, uint2::Native_vec_ b_reg, float4::Native_vec_ c_reg)
     {
+#ifdef ZLUDA_CDNA_MFMA
+        if (__builtin_amdgcn_read_exec() == ~uint64_t(0))
+            return cdna_mma_bf16(a_reg, b_reg, c_reg);
+#endif
         if (__oclc_ISA_version >= 11000 && __oclc_ISA_version < 12000)
         {
             [[clang::always_inline]] return __llvm_zluda_mma_m16n8k16_f32_bf16_bf16_f32_optnone(a_reg, b_reg, c_reg);
@@ -1187,6 +1254,10 @@ extern "C"
 
     uint4::Native_vec_ FUNC(mma_sync_aligned_m16n8k32_row_col_s32_s8_s8_s32)(uint4::Native_vec_ a_reg, uint2::Native_vec_ b_reg, uint4::Native_vec_ c_reg)
     {
+#ifdef ZLUDA_CDNA_MFMA
+        if (__builtin_amdgcn_read_exec() == ~uint64_t(0))
+            return cdna_mma_s8(a_reg, b_reg, c_reg);
+#endif
         if (__oclc_ISA_version >= 11000 && __oclc_ISA_version < 12000)
         {
             [[clang::always_inline]] return __llvm_zluda_mma_m16n8k32_s32_s8_s8_fs32_optnone(a_reg, b_reg, c_reg);

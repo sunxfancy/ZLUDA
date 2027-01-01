@@ -23,7 +23,7 @@ ptx = b"""
     ret;
 }
 """
-if len(sys.argv) == 2:
+if len(sys.argv) == 2 and sys.argv[1] != "--mfma":
     from pathlib import Path
     Path(sys.argv[1]).write_bytes(ptx)
     sys.exit()
@@ -80,5 +80,8 @@ try:
                 if values[4 * lane + j] != ref:
                     raise AssertionError((count, lane, j, values[4 * lane + j], ref))
         print(f"PASS: FP16 MMA, {count} lanes")
+    if "--mfma" in sys.argv:
+        from mma_cases import run_hardware
+        run_hardware(c, call, ptr)
 finally:
     call("cuCtxDestroy_v2", ctx)
