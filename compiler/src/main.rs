@@ -75,7 +75,7 @@ fn main_core() -> Result<(), CompilerError> {
 
     let ptx = fs::read(&ptx_path)?;
     let ptx = str::from_utf8(&ptx)?;
-    let llvm = ptx_to_llvm(opts.ignore_errors, ptx)?;
+    let llvm = ptx_to_llvm(opts.ignore_errors, ptx, &arch)?;
 
     write_to_file(&llvm.llvm_ir, output_path.with_extension("ll").as_path())?;
 
@@ -100,7 +100,7 @@ fn main_core() -> Result<(), CompilerError> {
     Ok(())
 }
 
-fn ptx_to_llvm(ignore_errors: bool, ptx: &str) -> Result<LLVMArtifacts, CompilerError> {
+fn ptx_to_llvm(ignore_errors: bool, ptx: &str, arch: &str) -> Result<LLVMArtifacts, CompilerError> {
     let ast = if ignore_errors {
         ptx_parser::parse_module_unchecked(ptx)
     } else {
@@ -117,7 +117,7 @@ fn ptx_to_llvm(ignore_errors: bool, ptx: &str) -> Result<LLVMArtifacts, Compiler
         },
     )?;
     let llvm_ir = module.llvm_ir.print_module_to_string().to_bytes().to_vec();
-    let linked_bitcode = module.linked_bitcode();
+    let linked_bitcode = module.bitcode_for(arch)?;
     let main = module.llvm_ir;
     let attributes = module.attributes_ir;
     Ok(LLVMArtifacts {

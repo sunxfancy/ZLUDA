@@ -55,30 +55,19 @@ fn path_to_cstring(path: &std::path::Path) -> Result<CString, String> {
     CString::new(path_str).map_err(|_| ("path includes invalid null byte").to_string())
 }
 
-fn get_isa_version_from_gcn_arch(gcn_arch: &str) -> Result<u32, String> {
-    let base: u32 = gcn_arch
-        .replace("gfx", "")
-        .parse()
-        .map_err(|_| ("could not get ISA version from gcn_arch").to_string())?;
-    let stepping = base % 10;
-    let minor = (base / 10) % 10;
-    let major = base / 100;
-    Ok(major * 1000 + minor * 100 + stepping)
-}
-
-fn create_oclc_constants(ctx: &Context, gcn_arch: &str) -> Result<Module, String> {
+fn create_oclc_constants(ctx: &Context, gpu: &crate::gpu_target::Target) -> Result<Module, String> {
     let module = Module::new(ctx, c"oclc_constants");
 
     // used by ockl
-    add_constant(ctx, &module, c"__oclc_wavefrontsize64", 0);
-    add_constant(ctx, &module, c"__oclc_wavefrontsize_log2", 5);
-    add_constant(ctx, &module, c"__oclc_ABI_version", 500);
+    add_constant(ctx, &module, c"__oclc_wavefrontsize64", gpu.wave64 as u32);
     add_constant(
         ctx,
         &module,
-        c"__oclc_ISA_version",
-        get_isa_version_from_gcn_arch(gcn_arch)?,
+        c"__oclc_wavefrontsize_log2",
+        if gpu.wave64 { 6 } else { 5 },
     );
+    add_constant(ctx, &module, c"__oclc_ABI_version", 500);
+    add_constant(ctx, &module, c"__oclc_ISA_version", gpu.isa);
 
     // used by ocml
     add_constant(ctx, &module, c"__oclc_unsafe_math_opt", 0);
@@ -104,7 +93,17 @@ pub fn compile(
     let ptx_impl = load_module(ctx, ptx_impl, c"ptx_impl.bc")?;
     let ockl = load_module(ctx, OCKL_MODULE, c"ockl.bc")?;
 
-    let oclc_constants = create_oclc_constants(ctx, gcn_arch)?;
+    let gpu = crate::gpu_target::parse(gcn_arch)?;
+    if gpu.wave64 {
+        // HIP specializes helpers for each target, even at the same wave width.
+        let marker = CString::new(format!("__zluda_ptx_impl_{}_marker", gpu.cpu)).unwrap();
+        unsafe {
+            if LLVMGetNamedFunction(ptx_impl.get(), marker.as_ptr()).is_null() {
+                return Err(format!("missing Wave64 PTX helpers for {}", gpu.cpu));
+            }
+        }
+    }
+    let oclc_constants = create_oclc_constants(ctx, &gpu)?;
 
     linked.link(main)?;
     linked.link(attributes)?;
@@ -112,6 +111,40 @@ pub fn compile(
     linked.link(ptx_impl)?;
     linked.link(ockl)?;
 
+    if gpu.wave64 {
+        // The PTX emitter defaults to RDNA. Inherit the target machine's
+        // features instead, including HIP's XNACK and SRAM ECC settings.
+        unsafe {
+            let key = c"target-features";
+            let mut func = LLVMGetFirstFunction(linked.get());
+            while !func.is_null() {
+                LLVMRemoveStringAttributeAtIndex(
+                    func,
+                    llvm_sys::LLVMAttributeFunctionIndex,
+                    key.as_ptr(),
+                    key.to_bytes().len() as u32,
+                );
+                func = LLVMGetNextFunction(func);
+            }
+        }
+    }
+    for (key, enabled) in [c"amdgpu.xnack", c"amdgpu.sramecc"]
+        .into_iter()
+        .zip(gpu.flags)
+    {
+        if let Some(enabled) = enabled {
+            unsafe {
+                let value = LLVMConstInt(LLVMInt32TypeInContext(ctx.get()), enabled as u64, 0);
+                LLVMAddModuleFlag(
+                    linked.get(),
+                    llvm_sys::LLVMModuleFlagBehavior::LLVMModuleFlagBehaviorError,
+                    key.as_ptr(),
+                    key.to_bytes().len(),
+                    LLVMValueAsMetadata(value),
+                );
+            }
+        }
+    }
     linked.verify()?;
 
     if let Some(hook) = compiler_hook {
@@ -122,8 +155,8 @@ pub fn compile(
     }
 
     let triple = c"amdgcn-amd-amdhsa";
-    let cpu = std::ffi::CString::new(gcn_arch).map_err(|_| ("invalid gcn_arch").to_string())?;
-    let features = c"-wavefrontsize64,+cumode";
+    let cpu = std::ffi::CString::new(gpu.cpu).map_err(|_| ("invalid gcn_arch").to_string())?;
+    let features = gpu.features.as_c_str();
 
     let mut target = unsafe { std::mem::zeroed() };
     let mut err = std::ptr::null_mut();

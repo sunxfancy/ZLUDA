@@ -3,6 +3,7 @@
 pub use llvm_sys::*;
 
 pub mod compile;
+pub mod gpu_target;
 mod ffi;
 pub mod utils;
 

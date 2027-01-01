@@ -157,6 +157,26 @@ pub struct Module {
 }
 
 impl Module {
+    pub fn bitcode_for(&self, arch: &str) -> Result<&'static [u8], String> {
+        let gpu = llvm_zluda::gpu_target::parse(arch)?;
+        if !gpu.wave64 {
+            return Ok(self.linked_bitcode());
+        }
+        #[cfg(feature = "cdna")]
+        {
+            let bc: &'static [u8] = match (gpu.cpu, self.constrained_fp) {
+                ("gfx942", false) => include_bytes!(concat!(env!("OUT_DIR"), "/gfx942.bc")),
+                ("gfx942", true) => include_bytes!(concat!(env!("OUT_DIR"), "/gfx942_strict.bc")),
+                ("gfx950", false) => include_bytes!(concat!(env!("OUT_DIR"), "/gfx950.bc")),
+                ("gfx950", true) => include_bytes!(concat!(env!("OUT_DIR"), "/gfx950_strict.bc")),
+                _ => return Err(format!("unsupported Wave64 target {}", gpu.cpu)),
+            };
+            Ok(bc)
+        }
+        #[cfg(not(feature = "cdna"))]
+        Err("rebuild with --features ptx/cdna".into())
+    }
+
     pub fn linked_bitcode(&self) -> &'static [u8] {
         if self.constrained_fp {
             ZLUDA_PTX_IMPL_CONSTRAINED

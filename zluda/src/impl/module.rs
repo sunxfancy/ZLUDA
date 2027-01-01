@@ -344,7 +344,7 @@ fn compile_and_cache(
         |_| {},
     )
     .map_err(|_| CUerror::UNKNOWN)?;
-    let ptx_impl = llvm_module.linked_bitcode();
+    let ptx_impl = llvm_module.bitcode_for(gcn_arch).map_err(|_| CUerror::NOT_SUPPORTED)?;
     let sm_version = llvm_module.metadata.sm_version;
     let metadata32 = llvm_module.metadata32.as_ref().map(Metadata32Bit::new);
     let elf_module = llvm_zluda::compile(

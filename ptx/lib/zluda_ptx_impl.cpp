@@ -117,9 +117,22 @@ extern "C"
 {
     extern "C" __attribute__((constant)) uint32_t __oclc_ISA_version __device__;
 
+#ifdef ZLUDA_WAVE64
+#include "wave64.h"
+#else
+    __device__ static inline int32_t warp_permute(int32_t byte_index, int32_t value)
+    {
+        return __builtin_amdgcn_ds_bpermute(byte_index, value);
+    }
+#endif
+
     uint32_t FUNC(activemask)()
     {
+#ifdef ZLUDA_WAVE64
+        return warp_mask(__builtin_amdgcn_read_exec());
+#else
         return __builtin_amdgcn_read_exec_lo();
+#endif
     }
 
     size_t __ockl_get_local_id(uint32_t) __device__;
@@ -148,7 +161,7 @@ extern "C"
 
     uint32_t FUNC(sreg_laneid)()
     {
-        return __lane_id();
+        return __lane_id() & 31u;
     }
 
     uint32_t FUNC(sreg_lanemask_le)()
@@ -312,7 +325,7 @@ extern "C"
         int32_t section_mask = (opts >> 8) & 0b11111;                                                                                           \
         int32_t warp_end = opts & 0b11111;                                                                                                      \
         delta &= 0b11111;                                                                                                                       \
-        int32_t self = (int32_t)__lane_id();                                                                                                    \
+        int32_t self = (int32_t)FUNC_CALL(sreg_laneid)();                                                                                                    \
         int32_t subsection = section_mask & self;                                                                                               \
         int32_t subsection_end = subsection | (~section_mask & warp_end);                                                                       \
         int32_t idx = calculate_index;                                                                                                          \
@@ -321,7 +334,7 @@ extern "C"
         {                                                                                                                                       \
             idx = self;                                                                                                                         \
         }                                                                                                                                       \
-        int32_t output = __builtin_amdgcn_ds_bpermute(idx << 2, (int32_t)input);                                                                \
+        int32_t output = warp_permute(idx << 2, (int32_t)input);                                                                \
         return {(uint32_t)output, uint32_t(!out_of_bounds)};                                                                                    \
     }                                                                                                                                           \
                                                                                                                                                 \
@@ -717,6 +730,32 @@ extern "C"
         return {cvt_float_to_fp8(b, __HIP_E5M2), cvt_float_to_fp8(a, __HIP_E5M2)};
     }
 
+#ifdef ZLUDA_WAVE64
+    // CDNA3's native FNUZ encoding differs from PTX E4M3 and E5M2.
+    __device__ static inline uint16_t e4m3_half_bits(uint8_t byte)
+    {
+        uint16_t sign = (byte & 128u) << 8;
+        unsigned mag = byte & 127u;
+        if (mag == 127) return sign | 0x7e00;
+        if (!mag) return sign;
+        if (mag >= 8) return sign | ((mag + 64u) << 7);
+        unsigned shift = __builtin_clz(mag) - 28;
+        return sign | ((9u - shift) << 10) | (((mag << shift) & 7u) << 7);
+    }
+
+    __half2 FUNC(cvt_rn_f16x2_e4m3x2)(__hip_fp8x2_e4m3 in)
+    {
+        uint16_t x = std::bit_cast<uint16_t>(in);
+        return std::bit_cast<__half2>(uint32_t(e4m3_half_bits(x & 255u)) |
+                                     (uint32_t(e4m3_half_bits(x >> 8)) << 16));
+    }
+
+    __half2 FUNC(cvt_rn_f16x2_e5m2x2)(__hip_fp8x2_e5m2 in)
+    {
+        uint32_t x = std::bit_cast<uint16_t>(in);
+        return std::bit_cast<__half2>(((x & 255u) << 8) | ((x >> 8) << 24));
+    }
+#else
     __half2 FUNC(cvt_rn_f16x2_e4m3x2)(__hip_fp8x2_e4m3 in)
     {
         return in;
@@ -727,10 +766,15 @@ extern "C"
         return in;
     }
 
+#endif
     __device__ static inline uint32_t ballot(bool value, bool negate)
     {
         __builtin_amdgcn_wave_barrier();
+#ifdef ZLUDA_WAVE64
+        return warp_mask(__builtin_amdgcn_ballot_w64(negate ? !value : value));
+#else
         return __builtin_amdgcn_ballot_w32(negate ? !value : value);
+#endif
     }
 
     bool FUNC(vote_sync_any_pred)(bool value, uint32_t membermask __attribute__((unused)))
@@ -756,7 +800,7 @@ extern "C"
     // IMPORTANT: exec mask must be a subset of membermask, the behavior is undefined otherwise
     bool FUNC(vote_sync_all_pred)(bool value, uint32_t membermask __attribute__((unused)))
     {
-        return ballot(value, false) == __builtin_amdgcn_read_exec_lo();
+        return ballot(value, false) == FUNC_CALL(activemask)();
     }
 
     // also known as "none"
@@ -797,12 +841,20 @@ extern "C"
 
     uint32_t FUNC(match_any_sync_b32)(uint32_t value, uint32_t membermask __attribute__((unused)))
     {
+#ifdef ZLUDA_WAVE64
+        return warp_mask(__match_any<uint32_t>(value)) & membermask;
+#else
         return uint32_t(__match_any<uint32_t>(value));
+#endif
     }
 
     uint32_t FUNC(match_any_sync_b64)(uint64_t value, uint32_t membermask __attribute__((unused)))
     {
+#ifdef ZLUDA_WAVE64
+        return warp_mask(__match_any<uint64_t>(value)) & membermask;
+#else
         return uint32_t(__match_any<uint64_t>(value));
+#endif
     }
 
 #define REDUX_SYNC_TYPE_IMPL(reducer, ptx_type, amd_type, cpp_type)                                             \
@@ -816,6 +868,14 @@ extern "C"
     REDUX_SYNC_TYPE_IMPL(reducer, u32, u32, uint32_t) \
     REDUX_SYNC_TYPE_IMPL(reducer, s32, i32, int32_t)
 
+#ifdef ZLUDA_WAVE64
+#undef REDUX_SYNC_TYPE_IMPL
+#define REDUX_SYNC_TYPE_IMPL(reducer, ptx_type, amd_type, cpp_type) \
+    cpp_type FUNC(redux_sync_##reducer##_##ptx_type)(cpp_type src, uint32_t membermask) \
+    { \
+        return warp_reduce(src, FUNC_CALL(activemask)() & membermask, WarpOp::reducer); \
+    }
+#endif
     REDUX_SYNC_IMPL(add);
     REDUX_SYNC_IMPL(min);
     REDUX_SYNC_IMPL(max);
@@ -823,7 +883,7 @@ extern "C"
     __device__ inline static uint32_t load_single_matrix(void SHARED_SPACE *lds_address, uint32_t warp_offset)
     {
         uint32_t laneid = __zluda_ptx_impl_sreg_laneid();
-        int32_t row_address = __builtin_amdgcn_ds_bpermute((int32_t)(warp_offset + (laneid / 4U)) << 2U, (int32_t)lds_address);
+        int32_t row_address = warp_permute((int32_t)(warp_offset + (laneid / 4U)) << 2U, (int32_t)lds_address);
         uint32_t matrix_cell_address = (uint32_t)row_address + ((laneid % 4) * 4);
         return *((uint32_t SHARED_SPACE *)matrix_cell_address);
     }
@@ -831,10 +891,10 @@ extern "C"
     __device__ inline static uint32_t load_single_matrix_trans(void SHARED_SPACE *lds_address, uint32_t warp_offset)
     {
         uint32_t laneid = __zluda_ptx_impl_sreg_laneid();
-        int32_t row_address_lo = __builtin_amdgcn_ds_bpermute((int32_t)(warp_offset + ((laneid % 4U) * 2)) << 2U, (int32_t)lds_address);
+        int32_t row_address_lo = warp_permute((int32_t)(warp_offset + ((laneid % 4U) * 2)) << 2U, (int32_t)lds_address);
         uint32_t address_lo = (uint32_t)row_address_lo + ((laneid / 4) * 2);
         uint16_t lo = *((uint16_t SHARED_SPACE *)address_lo);
-        int32_t row_address_hi = __builtin_amdgcn_ds_bpermute((int32_t)(warp_offset + ((laneid % 4U) * 2) + 1) << 2U, (int32_t)lds_address);
+        int32_t row_address_hi = warp_permute((int32_t)(warp_offset + ((laneid % 4U) * 2) + 1) << 2U, (int32_t)lds_address);
         uint32_t address_hi = (uint32_t)row_address_hi + ((laneid / 4) * 2);
         uint16_t hi = *((uint16_t SHARED_SPACE *)address_hi);
         return std::bit_cast<uint32_t>(ushort2::Native_vec_{lo, hi});
@@ -1006,8 +1066,8 @@ __device__ static void mma_load_rowcol(T upper_row[8], T lower_row[8], T left_co
     uint8_t quad_source = (laneid + quad_index) % 4;
     upper_row[index] = std::bit_cast<T>(__builtin_amdgcn_mov_dpp(std::bit_cast<int32_t>(a0a1), DPP_MASK, 0xf, 0xf, 1));
     lower_row[index] = std::bit_cast<T>(__builtin_amdgcn_mov_dpp(std::bit_cast<int32_t>(a2a3), DPP_MASK, 0xf, 0xf, 1));
-    left_column[index] = std::bit_cast<T>(__builtin_amdgcn_ds_bpermute((left_column_start + quad_source) << 2, std::bit_cast<int32_t>(b0b1)));
-    right_column[index] = std::bit_cast<T>(__builtin_amdgcn_ds_bpermute((left_column_start + 4 + quad_source) << 2, std::bit_cast<int32_t>(b0b1)));
+    left_column[index] = std::bit_cast<T>(warp_permute((left_column_start + quad_source) << 2, std::bit_cast<int32_t>(b0b1)));
+    right_column[index] = std::bit_cast<T>(warp_permute((left_column_start + 4 + quad_source) << 2, std::bit_cast<int32_t>(b0b1)));
 }
 
 template <typename T>
@@ -1020,8 +1080,8 @@ __device__ static void mma_load_col(T upper_row[16], T lower_row[16], T left_col
     uint8_t quad_source = laneid % 4;
     upper_row[index] = std::bit_cast<T>(a0a1);
     lower_row[index] = std::bit_cast<T>(a2a3);
-    left_column[index] = std::bit_cast<T>(__builtin_amdgcn_ds_bpermute((left_column_start + quad_source) << 2, std::bit_cast<int32_t>(b0b1)));
-    right_column[index] = std::bit_cast<T>(__builtin_amdgcn_ds_bpermute((left_column_start + 4 + quad_source) << 2, std::bit_cast<int32_t>(b0b1)));
+    left_column[index] = std::bit_cast<T>(warp_permute((left_column_start + quad_source) << 2, std::bit_cast<int32_t>(b0b1)));
+    right_column[index] = std::bit_cast<T>(warp_permute((left_column_start + 4 + quad_source) << 2, std::bit_cast<int32_t>(b0b1)));
 }
 
 template <typename Acc, typename T>
