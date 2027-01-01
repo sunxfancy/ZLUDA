@@ -10,6 +10,7 @@ fn main() {
         println!("cargo:rerun-if-env-changed=LLVM_BIN");
         println!("cargo:rerun-if-env-changed=OCML_BC");
         println!("cargo:rerun-if-changed=lib/wave64.h");
+        println!("cargo:rerun-if-changed=lib/cdna_mfma.h");
         assert!(std::process::Command::new("bash")
             .arg("lib/cdna.sh")
             .status()

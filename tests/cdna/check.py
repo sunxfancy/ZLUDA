@@ -18,6 +18,10 @@ def check(pair):
             return case.name, p.stderr.decode(errors="replace")[-180:]
         base = pathlib.Path(out) / case.stem
         asm = base.with_suffix(".asm").read_text()
+        if "--mfma" in sys.argv and case.stem == "mma_m16n8k16_f32_f16_f16_f32":
+            expected = 0 if arch == "gfx1201" else 2
+            if asm.count("v_mfma_f32_16x16x16_f16") != expected:
+                return case.name, "unexpected native MFMA count"
         wave = 64 if arch.startswith(("gfx942", "gfx950")) else 32
         if (f".wavefront_size: {wave}" not in asm or arch not in asm
                 or not base.with_suffix(".elf").read_bytes().startswith(b"\x7fELF")):

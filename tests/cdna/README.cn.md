@@ -22,4 +22,15 @@ ln -s "$PWD/target/release/libnvcuda.so" "$lib/libcuda.so.1"
 LD_LIBRARY_PATH="$lib:${LD_LIBRARY_PATH:-}" python3 tests/cdna/smoke.py
 ```
 
-真机测试分别检查两个半区的线程编号、投票、数据交换和求和。硬件计算正确性、分支发散后的同步和稀疏掩码仍需验证。本次未增加原生 MFMA 指令映射。
+真机测试分别检查两个半区的线程编号、投票、数据交换和求和。硬件计算正确性、分支发散后的同步和稀疏掩码仍需验证。
+
+## 可选的原生 FP16 MMA
+
+以下构建为完整 Wave64 上的 PTX m16n8k16 row.col 启用两条 16x16x16 MFMA 指令，使用 FP32 累加。未满的波前沿用原有实现。该路径会计算额外的交叉乘积并交换寄存器，实际性能需要实测。CPU 模型用独立点积核对全部 256 个输出。按上文重新运行 smoke.py 可在真机检查 32 和 64 线程两种情况。
+
+```bash
+cargo build --release -p compiler -p zluda --features ptx/cdna-mfma
+clang++ -std=c++20 -O2 -pthread tests/cdna/mfma.cpp -o target/mfma-test
+target/mfma-test
+python3 tests/cdna/check.py . --mfma
+```

@@ -54,5 +54,31 @@ try:
         if actual != expected:
             raise AssertionError((i, actual, expected))
     print("PASS: 64 lanes, two logical warps")
+    from pathlib import Path
+    name = "mma_m16n8k16_f32_f16_f16_f32"
+    fixture = Path(__file__).resolve().parents[2] / "ptx/src/test/spirv_run" / (name + ".ptx")
+    call("cuModuleLoadData", c.byref(mod), fixture.read_bytes())
+    call("cuModuleGetFunction", c.byref(fn), mod, name.encode())
+    values = (c.c_float * 256)()
+    for count in (32, 64):
+        call("cuMemsetD8_v2", ptr, 0xff, c.c_size_t(c.sizeof(values)))
+        call("cuLaunchKernel", fn, 1, 1, 1, count, 1, 1, 0, None, args, None)
+        call("cuCtxSynchronize")
+        call("cuMemcpyDtoH_v2", values, ptr, c.c_size_t(c.sizeof(values)))
+        for lane in range(count):
+            base = lane & 32
+            for j in range(4):
+                row = (lane % 32) // 4 + 8 * (j // 2)
+                col = 2 * (lane % 4) + j % 2
+                ref = lane * 8 + j
+                for k in range(16):
+                    # Both packed FP16 operands reverse the two elements.
+                    offset = (k % 8) // 2
+                    a = 8 * (base + (row % 8) * 4 + offset) + 2 * (row // 8) + 4 * (k // 8)
+                    b = 8 * (base + col * 4 + offset) + 2 * (k // 8)
+                    ref += (a + 1 - k % 2) * (b + 1 - k % 2)
+                if values[4 * lane + j] != ref:
+                    raise AssertionError((count, lane, j, values[4 * lane + j], ref))
+        print(f"PASS: FP16 MMA, {count} lanes")
 finally:
     call("cuCtxDestroy_v2", ctx)

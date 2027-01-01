@@ -37,3 +37,4 @@ libloading = "0.9"
 [features]
 ci_build = []
 cdna = []
+cdna-mfma = ["cdna"]

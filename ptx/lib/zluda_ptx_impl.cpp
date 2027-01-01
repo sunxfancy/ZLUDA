@@ -79,6 +79,9 @@ then cd to the directory with this file and run this simple command:
 #include <hip/amd_detail/amd_device_functions.h>
 #include <hip/amd_detail/amd_warp_sync_functions.h>
 #include <hip/hip_fp8.h>
+#ifdef ZLUDA_CDNA_MFMA
+#include "cdna_mfma.h"
+#endif
 
 #define GLOBAL_SPACE __attribute__((address_space(1)))
 #define SHARED_SPACE __attribute__((address_space(3)))
@@ -1147,6 +1150,10 @@ extern "C"
 {
     float4::Native_vec_ FUNC(mma_sync_aligned_m16n8k16_row_col_f32_f16_f16_f32)(uint4::Native_vec_ a_reg, uint2::Native_vec_ b_reg, float4::Native_vec_ c_reg)
     {
+#ifdef ZLUDA_CDNA_MFMA
+        if (__builtin_amdgcn_read_exec() == ~uint64_t(0))
+            return cdna_mma_f16(a_reg, b_reg, c_reg);
+#endif
         return fallback_mma_sync_aligned<float, f16x2>(a_reg, b_reg, HIP_vector_base<float, 4>(c_reg.x, c_reg.y, c_reg.z, c_reg.w));
     }
 

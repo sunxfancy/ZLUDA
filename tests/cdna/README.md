@@ -22,4 +22,15 @@ ln -s "$PWD/target/release/libnvcuda.so" "$lib/libcuda.so.1"
 LD_LIBRARY_PATH="$lib:${LD_LIBRARY_PATH:-}" python3 tests/cdna/smoke.py
 ```
 
-The smoke test checks lane IDs, ballots, shuffles and sums across both halves. Hardware correctness, divergent synchronization and sparse masks still require validation. This change adds no native MFMA lowering.
+The smoke test checks lane IDs, ballots, shuffles and sums across both halves. Hardware correctness, divergent synchronization and sparse masks still require validation.
+
+## Optional native FP16 MMA
+
+The following build enables two 16x16x16 MFMA instructions for a full Wave64 executing PTX m16n8k16 row.col with FP32 accumulation. A partial wave uses the original fallback. The adapter computes unused cross-products and exchanges registers, so benchmark before using it for performance. The CPU model checks all 256 outputs against independent dot products. Rerun smoke.py as above to check 32 and 64 threads on hardware.
+
+```bash
+cargo build --release -p compiler -p zluda --features ptx/cdna-mfma
+clang++ -std=c++20 -O2 -pthread tests/cdna/mfma.cpp -o target/mfma-test
+target/mfma-test
+python3 tests/cdna/check.py . --mfma
+```

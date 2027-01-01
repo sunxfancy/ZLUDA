@@ -6,8 +6,11 @@ ocml=${OCML_BC:-$rocm/amdgcn/bitcode/ocml.bc}
 for mode in gfx942 gfx942_strict gfx950 gfx950_strict; do
     arch=${mode%_strict}
     fp=()
+    if [[ -n ${CARGO_FEATURE_CDNA_MFMA:-} ]]; then
+        fp+=(-DZLUDA_CDNA_MFMA)
+    fi
     if [[ $mode == *_strict ]]; then
-        fp=(-ffp-model=strict -ffp-exception-behavior=ignore)
+        fp+=(-ffp-model=strict -ffp-exception-behavior=ignore)
     fi
     "$bin/clang" --rocm-path="$rocm" -std=c++20 -x hip --offload-device-only \
         --offload-arch="$arch" -nogpulib -DHIP_ENABLE_WARP_SYNC_BUILTINS -DZLUDA_WAVE64 \
